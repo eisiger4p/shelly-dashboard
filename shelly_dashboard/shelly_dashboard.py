@@ -38,9 +38,11 @@ CACHE_FILE = os.path.join(_DATA_DIR, "shelly_devices.json")
 #   /data/devices.json            (HA-Add-on: persistenter Datenordner)
 #   /config/devices.json          (HA-Add-on: konfigurierbarer Home-Assistant-Ordner)
 #   devices.json neben diesem Skript (Normalbetrieb)
-# Format: {"MAC": {"name": "...", "model": "..."}}  (model ist optional)
+# Format: {"MAC": {"name": "...", "model": "...", "no_switch": true}}
+# (model und no_switch sind optional; no_switch blendet den Schalter aus)
 MAC_NAMES = {}
 MAC_MODELS = {}
+NO_SWITCH = set()   # MACs, deren Relais auf der Webseite nicht schaltbar sind
 for _pf in ("/data/devices.json", "/config/devices.json",
             os.path.join(os.path.dirname(os.path.abspath(__file__)), "devices.json")):
     if os.path.exists(_pf):
@@ -54,7 +56,10 @@ for _pf in ("/data/devices.json", "/config/devices.json",
                         MAC_NAMES[_mac] = _e["name"]
                     if _e.get("model"):
                         MAC_MODELS[_mac] = _e["model"]
-            print(f"[shelly] Geräteliste geladen: {_pf} ({len(MAC_NAMES)} Einträge)")
+                    if _e.get("no_switch"):
+                        NO_SWITCH.add(_mac)
+            print(f"[shelly] Geräteliste geladen: {_pf} ({len(MAC_NAMES)} Einträge"
+                  + (f", {len(NO_SWITCH)} ohne Schalter" if NO_SWITCH else "") + ")")
             break
         except Exception as e:
             print(f"[shelly] Geräteliste {_pf} unlesbar: {e}")
@@ -201,6 +206,7 @@ def refresh_device(ip, gen, status):
             d["today_wh"] = d.get("today_wh", 0.0) + power * dt / 3600.0
         d.update({
             "ok": True, "last_ts": now, "relays": relays,
+            "no_switch": (d.get("mac") or "").upper() in NO_SWITCH,
             "channels": channels, "temps": temps, "power_w": power,
             "rssi": (status.get("wifi") or status.get("wifi_sta") or {}).get("rssi"),
             "uptime": (status.get("sys") or {}).get("uptime"),
@@ -374,7 +380,7 @@ function update(devs){
     el('temp-'+ip).textContent = (dev.temps||[]).map(t=>t.label+': '+t.tC.toFixed(1).replace('.',',')+' °C').join(' · ');
     el('err-'+ip).textContent = dev.ok ? '' : 'Gerät nicht erreichbar';
     const rel = el('rel-'+ip);
-    const want = (dev.relays||[]).map(r=>`
+    const want = dev.no_switch ? '' : (dev.relays||[]).map(r=>`
       <button class="toggle ${r.on?'on':''}" id="t-${ip}-${r.id}"
         onclick="toggle('${ip}',${r.id})">${r.on?'AN':'AUS'}</button>`).join(' ');
     if(rel.dataset.want !== want){ rel.innerHTML = want; rel.dataset.want = want; }
@@ -424,7 +430,8 @@ class Handler(BaseHTTPRequestHandler):
                               key=lambda d: d.get("name", d["ip"]).lower())
                 out = [{k: d.get(k) for k in
                         ("ip", "name", "model", "gen", "ok", "power_w",
-                         "today_wh", "channels", "relays", "temps", "rssi")}
+                         "today_wh", "channels", "relays", "no_switch",
+                         "temps", "rssi")}
                        for d in devs]
             self._send(200, json.dumps({"ts": time.time(), "devices": out}),
                        "application/json")
@@ -434,6 +441,10 @@ class Handler(BaseHTTPRequestHandler):
                 ip = q["ip"][0]
                 rid = int(q["id"][0])
                 on = q.get("on", ["1"])[0] not in ("0", "false", "off")
+                if (devices.get(ip, {}).get("mac") or "").upper() in NO_SWITCH:
+                    self._send(403, '{"ok":false,"err":"Schalten fuer dieses Geraet ist deaktiviert"}',
+                               "application/json")
+                    return
                 gen = devices.get(ip, {}).get("gen", "gen2")
                 if gen == "gen2":
                     http_post_json(f"http://{ip}/rpc/Switch.Set",

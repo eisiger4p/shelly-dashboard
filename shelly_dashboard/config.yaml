@@ -1,5 +1,5 @@
 name: "Shelly Dashboard"
-version: "1.0.0"
+version: "1.0.1"
 slug: "shelly_dashboard"
 description: >-
   Lokale Weboberflaeche mit Verbrauchswerten, Temperaturen und Relais-Schaltern
