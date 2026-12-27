@@ -1,0 +1,21 @@
+name: "Shelly Dashboard"
+version: "1.0.0"
+slug: "shelly_dashboard"
+description: >-
+  Lokale Weboberflaeche mit Verbrauchswerten, Temperaturen und Relais-Schaltern
+  fuer alle Shelly-Geraete im Netz - unabhaengig von der Shelly-App.
+arch:
+  - aarch64
+  - amd64
+init: false
+boot: auto
+startup: services
+host_network: true
+map:
+  - config
+options:
+  port: 8090
+  subnet: "192.168.179"
+schema:
+  port: port
+  subnet: str
